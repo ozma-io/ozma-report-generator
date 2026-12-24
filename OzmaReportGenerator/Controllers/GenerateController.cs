@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Security.Authentication;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -46,14 +47,24 @@ namespace ReportGenerator.Controllers
                 if (e.InnerException != null) msg = e.InnerException.Message;
                 else msg = e.Message;
 
-                Response.StatusCode = 500;
+                var isUnauthorized = IsUnauthorized(e);
+                Response.StatusCode = isUnauthorized ? 401 : 500;
 
                 return Json(new
                 {
-                    Error = "internal",
+                    Error = isUnauthorized ? "unauthorized" : "internal",
                     Message = msg,
                 });
             }
+        }
+
+        private static bool IsUnauthorized(Exception e)
+        {
+            for (Exception? current = e; current != null; current = current.InnerException)
+            {
+                if (current is AuthenticationException) return true;
+            }
+            return false;
         }
 
         private async Task<IActionResult?> GenerateTemplate(string instanceName, string schemaName, string templateName, string fileName, string format)
@@ -113,7 +124,7 @@ namespace ReportGenerator.Controllers
                 // await HttpContext.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme);
                 // return LocalRedirect(redirectIfErrorPath);
                 // TODO
-                throw new Exception("Unknown authorization error");
+                throw new AuthenticationException("Valid OzmaDB access token required");
             }
             var generatedReport =
                 await ReportTemplateFunctions.GenerateReport(ozmaDbApiConnector, template, paramsWithValues);
@@ -150,22 +161,7 @@ namespace ReportGenerator.Controllers
                                 throw new Exception("File " + newFilePath + " was not created. Error message: " +
                                                     response);
                             byte[] bytes = await System.IO.File.ReadAllBytesAsync(newFilePath);
-                            MediaTypeHeaderValue mediaType;
-                            switch (format)
-                            {
-                                case "pdf":
-                                    mediaType = new MediaTypeHeaderValue("application/pdf");
-                                    break;
-                                case "html":
-                                    mediaType = new MediaTypeHeaderValue("text/html");
-                                    break;
-                                case "txt":
-                                    mediaType = new MediaTypeHeaderValue("text/plain; charset=utf-8");
-                                    break;
-                                default:
-                                    throw new Exception("Unknown media type");
-                            }
-                            result = new FileContentResult(bytes, mediaType)
+                            result = new FileContentResult(bytes, FormatConverter.GetMediaType(format))
                             {
                                 FileDownloadName = fileName + "." + format
                             };

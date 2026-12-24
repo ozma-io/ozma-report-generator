@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
+using System.Security.Authentication;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
@@ -15,8 +17,14 @@ namespace ReportGenerator.OzmaDBApi
         private readonly TokenProcessor tokenProcessor;
         private readonly string instanceName;
 
+        // The name becomes a part of the OzmaDB URL, so it must not be able to change the host the token is sent to.
+        private static readonly Regex instanceNameRegex = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9_.-]*\z", RegexOptions.Compiled);
+
+        public static bool IsValidInstanceName(string instanceName) => instanceNameRegex.IsMatch(instanceName);
+
         public OzmaDBApiConnector(IConfiguration configuration, string instanceName, TokenProcessor tokenProcessor)
         {
+            if (!IsValidInstanceName(instanceName)) throw new ArgumentException("Invalid instance name", nameof(instanceName));
             this.configuration = configuration;
             this.tokenProcessor = tokenProcessor;
             this.instanceName = instanceName;
@@ -61,9 +69,7 @@ namespace ReportGenerator.OzmaDBApi
                 case System.Net.HttpStatusCode.Unauthorized:
                     if (retryCount == 0)
                     {
-                        retryCount++;
-                        await tokenProcessor.RefreshToken();
-                        result = await GetPermissions(retryCount);
+                        if (await tokenProcessor.RefreshToken()) result = await GetPermissions(retryCount + 1);
                     }
                     else
                     {
@@ -105,17 +111,13 @@ namespace ReportGenerator.OzmaDBApi
                 case System.Net.HttpStatusCode.OK:
                     return response.Content;
                 case System.Net.HttpStatusCode.Unauthorized:
-                    if (retryCount == 0)
+                    if (retryCount == 0 && await tokenProcessor.RefreshToken())
                     {
-                        retryCount++;
-                        await tokenProcessor.RefreshToken();
-                        return await ExecuteRequest(url, request, retryCount);
+                        request.AddOrUpdateHeader("authorization", "Bearer " + tokenProcessor.AccessToken);
+                        return await ExecuteRequest(url, request, retryCount + 1);
                     }
-                    else
-                    {
-                        await tokenProcessor.SignOut();
-                        throw new Exception("OzmaDB query execution error: Unauthorized. " + response.Content);
-                    }
+                    if (retryCount > 0) await tokenProcessor.SignOut();
+                    throw new AuthenticationException("OzmaDB query execution error: Unauthorized. " + response.Content);
                 default:
                     throw new Exception("OzmaDB query execution error. Response: " + response.Content);
             }
