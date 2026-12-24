@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
+using System.Security.Authentication;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
@@ -61,9 +62,7 @@ namespace ReportGenerator.OzmaDBApi
                 case System.Net.HttpStatusCode.Unauthorized:
                     if (retryCount == 0)
                     {
-                        retryCount++;
-                        await tokenProcessor.RefreshToken();
-                        result = await GetPermissions(retryCount);
+                        if (await tokenProcessor.RefreshToken()) result = await GetPermissions(retryCount + 1);
                     }
                     else
                     {
@@ -105,17 +104,13 @@ namespace ReportGenerator.OzmaDBApi
                 case System.Net.HttpStatusCode.OK:
                     return response.Content;
                 case System.Net.HttpStatusCode.Unauthorized:
-                    if (retryCount == 0)
+                    if (retryCount == 0 && await tokenProcessor.RefreshToken())
                     {
-                        retryCount++;
-                        await tokenProcessor.RefreshToken();
-                        return await ExecuteRequest(url, request, retryCount);
+                        request.AddOrUpdateHeader("authorization", "Bearer " + tokenProcessor.AccessToken);
+                        return await ExecuteRequest(url, request, retryCount + 1);
                     }
-                    else
-                    {
-                        await tokenProcessor.SignOut();
-                        throw new Exception("OzmaDB query execution error: Unauthorized. " + response.Content);
-                    }
+                    if (retryCount > 0) await tokenProcessor.SignOut();
+                    throw new AuthenticationException("OzmaDB query execution error: Unauthorized. " + response.Content);
                 default:
                     throw new Exception("OzmaDB query execution error. Response: " + response.Content);
             }

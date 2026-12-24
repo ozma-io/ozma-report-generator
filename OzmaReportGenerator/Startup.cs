@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Rewrite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,7 +89,17 @@ namespace ReportGenerator
                         }
                     }
                 );
-            services.AddControllersWithViews();
+            services.AddSingleton<Services.IOzmaPermissionsChecker, Services.OzmaPermissionsChecker>();
+            services.AddMemoryCache();
+            services.AddControllersWithViews().ConfigureApiBehaviorOptions(options =>
+            {
+                // Same error format for malformed requests as for the rest of the API.
+                options.InvalidModelStateResponseFactory = context =>
+                {
+                    var errors = context.ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage);
+                    return new BadRequestObjectResult(new Models.Api.ApiError("bad_request", string.Join(" ", errors)));
+                };
+            });
         }
 
         // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
