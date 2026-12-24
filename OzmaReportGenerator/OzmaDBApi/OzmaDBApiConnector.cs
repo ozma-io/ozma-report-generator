@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
 using System.Security.Authentication;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
@@ -16,8 +17,14 @@ namespace ReportGenerator.OzmaDBApi
         private readonly TokenProcessor tokenProcessor;
         private readonly string instanceName;
 
+        // The name becomes a part of the OzmaDB URL, so it must not be able to change the host the token is sent to.
+        private static readonly Regex instanceNameRegex = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9_.-]*\z", RegexOptions.Compiled);
+
+        public static bool IsValidInstanceName(string instanceName) => instanceNameRegex.IsMatch(instanceName);
+
         public OzmaDBApiConnector(IConfiguration configuration, string instanceName, TokenProcessor tokenProcessor)
         {
+            if (!IsValidInstanceName(instanceName)) throw new ArgumentException("Invalid instance name", nameof(instanceName));
             this.configuration = configuration;
             this.tokenProcessor = tokenProcessor;
             this.instanceName = instanceName;

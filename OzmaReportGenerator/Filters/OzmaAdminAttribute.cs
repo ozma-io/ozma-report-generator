@@ -28,6 +28,12 @@ namespace ReportGenerator.Filters
                 return;
             }
 
+            if (!OzmaDBApiConnector.IsValidInstanceName(instanceName))
+            {
+                context.Result = new ObjectResult(new ApiError("bad_request", "Invalid instance name")) { StatusCode = 400 };
+                return;
+            }
+
             var checker = context.HttpContext.RequestServices.GetRequiredService<IOzmaPermissionsChecker>();
             PermissionsResponse? permissions;
             try
