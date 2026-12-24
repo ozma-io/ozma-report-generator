@@ -77,5 +77,13 @@ namespace OzmaReportGenerator.Tests
         {
             Assert.Equal(expected, TemplateService.SanitizeName(input));
         }
+
+        [Theory]
+        [InlineData("select 1", true)]
+        [InlineData("select '</query>'", false)]
+        public void IsValidQueryText_RejectsClosingTag(string text, bool expected)
+        {
+            Assert.Equal(expected, TemplateService.IsValidQueryText(text));
+        }
     }
 }

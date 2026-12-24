@@ -4,7 +4,9 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ReportGenerator.Models.Api;
+using ReportGenerator.OzmaDBApi;
 using ReportGenerator.Services;
 
 namespace ReportGenerator.Filters
@@ -27,7 +29,18 @@ namespace ReportGenerator.Filters
             }
 
             var checker = context.HttpContext.RequestServices.GetRequiredService<IOzmaPermissionsChecker>();
-            var permissions = await checker.GetPermissions(context.HttpContext, instanceName);
+            PermissionsResponse? permissions;
+            try
+            {
+                permissions = await checker.GetPermissions(context.HttpContext, instanceName);
+            }
+            catch (Exception e)
+            {
+                var logger = context.HttpContext.RequestServices.GetRequiredService<ILogger<OzmaAdminAttribute>>();
+                logger.LogError(e, "Failed to check permissions for instance {Instance}", instanceName);
+                context.Result = new ObjectResult(new ApiError("bad_gateway", "Failed to check permissions in OzmaDB")) { StatusCode = 502 };
+                return;
+            }
 
             if (permissions == null || permissions.ResponseCode == HttpStatusCode.Unauthorized)
             {

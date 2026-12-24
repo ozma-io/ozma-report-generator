@@ -16,8 +16,8 @@ namespace ReportGenerator
     {
         public string AccessToken { get; private set; }
 
-        /// <summary>True when the token came from the Authorization header, i.e. there is no refresh token claim.</summary>
-        public bool IsFromHeader { get; private set; }
+        // Tokens from the Authorization header belong to the client, we can't refresh them or sign it out.
+        private readonly bool isFromHeader;
         private readonly HttpContext httpContext;
         private readonly IConfiguration configuration;
 
@@ -26,7 +26,7 @@ namespace ReportGenerator
             this.httpContext = httpContext;
             AccessToken = accessToken;
             this.configuration = configuration;
-            IsFromHeader = isFromHeader;
+            this.isFromHeader = isFromHeader;
         }
 
         public static TokenProcessor Create(IConfiguration configuration, HttpContext httpContext)
@@ -56,14 +56,17 @@ namespace ReportGenerator
             }
         }
 
-        public async Task RefreshToken()
+        /// <summary>Returns false when there is no new token, i.e. the request is unauthorized.</summary>
+        public async Task<bool> RefreshToken()
         {
+            if (isFromHeader) return false;
+
             var principal = httpContext.User;
             var identity = (ClaimsIdentity)principal.Identity!;
             var accessTokenClaim = identity.FindFirst("access_token");
             var refreshTokenClaim = identity.FindFirst("refresh_token");
             //var refreshToken = await httpContext.GetTokenAsync(OpenIdConnectDefaults.AuthenticationScheme, "refresh_token");
-            if (refreshTokenClaim == null) throw new Exception("Refresh token not found in HttpContext"); ;
+            if (refreshTokenClaim == null) return false;
             var refreshToken = refreshTokenClaim.Value;
             var response = await new HttpClient().RequestRefreshTokenAsync(new RefreshTokenRequest
             {
@@ -83,12 +86,17 @@ namespace ReportGenerator
                     new Claim("refresh_token", response.RefreshToken!)
                 });
                 await httpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+                return true;
             }
-            else await SignOut();
+
+            await SignOut();
+            return false;
         }
 
         public async Task SignOut()
         {
+            if (isFromHeader) return;
+
             await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await httpContext.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme);
         }

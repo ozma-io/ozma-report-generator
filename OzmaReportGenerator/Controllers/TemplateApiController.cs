@@ -136,6 +136,8 @@ namespace ReportGenerator.Controllers
         [Route("templates")]
         public async Task<IActionResult> GetTemplates(string instanceName, [FromQuery] string? schema)
         {
+            if (!string.IsNullOrEmpty(schema)) schema = TemplateService.SanitizeName(schema);
+
             try
             {
                 using var repository = new ReportTemplateRepository(configuration, instanceName);
@@ -236,13 +238,16 @@ namespace ReportGenerator.Controllers
         [Route("templates")]
         public async Task<IActionResult> CreateTemplate(
             string instanceName,
-            [FromForm] string schemaName,
-            [FromForm] string name,
-            IFormFile file)
+            [FromForm] string? schemaName,
+            [FromForm] string? name,
+            IFormFile? file)
         {
             if (string.IsNullOrWhiteSpace(schemaName)) return BadRequestError("Field 'schemaName' is required");
             if (string.IsNullOrWhiteSpace(name)) return BadRequestError("Field 'name' is required");
             if (file == null || file.Length == 0) return BadRequestError("File 'file' is required");
+
+            // Schemas are stored under sanitized names.
+            schemaName = TemplateService.SanitizeName(schemaName);
 
             ParsedTemplate parsed;
             try
@@ -298,7 +303,7 @@ namespace ReportGenerator.Controllers
 
         [HttpPut]
         [Route("templates/{id:int}/file")]
-        public async Task<IActionResult> ReplaceTemplateFile(string instanceName, int id, IFormFile file)
+        public async Task<IActionResult> ReplaceTemplateFile(string instanceName, int id, IFormFile? file)
         {
             if (file == null || file.Length == 0) return BadRequestError("File 'file' is required");
 
@@ -375,6 +380,8 @@ namespace ReportGenerator.Controllers
         {
             if (request == null || string.IsNullOrWhiteSpace(request.QueryText))
                 return BadRequestError("Field 'queryText' is required");
+            if (!TemplateService.IsValidQueryText(request.QueryText))
+                return BadRequestError("Query text can't contain '</query>'");
 
             try
             {

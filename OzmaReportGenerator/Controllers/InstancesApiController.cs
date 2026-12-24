@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -53,9 +55,13 @@ namespace ReportGenerator.Controllers
                 }
 
                 var allowed = new List<string>();
-                foreach (var name in names)
+                // The first check may refresh the token, and only one request can do that. The rest run in parallel.
+                var isAdmin = new List<bool>();
+                if (names.Count > 0) isAdmin.Add(await IsAdminFor(names[0]));
+                isAdmin.AddRange(await Task.WhenAll(names.Skip(1).Select(IsAdminFor)));
+                for (var i = 0; i < names.Count; i++)
                 {
-                    if (await IsAdminFor(name)) allowed.Add(name);
+                    if (isAdmin[i]) allowed.Add(names[i]);
                 }
                 return Ok(new { instances = allowed });
             }
@@ -69,23 +75,41 @@ namespace ReportGenerator.Controllers
 
         private async Task<bool> IsAdminFor(string instanceName)
         {
-            var cacheKey = "instance-admin:" + instanceName + ":" + TokenFingerprint();
-            if (cache.TryGetValue(cacheKey, out bool cached)) return cached;
+            var user = UserKey();
+            var cacheKey = "instance-admin:" + instanceName + ":" + user;
+            if (user != null && cache.TryGetValue(cacheKey, out bool cached)) return cached;
 
-            var permissions = await permissionsChecker.GetPermissions(HttpContext, instanceName);
-            var isAdmin = permissions != null
+            bool isAdmin;
+            try
+            {
+                var permissions = await permissionsChecker.GetPermissions(HttpContext, instanceName);
+                isAdmin = permissions != null
                           && permissions.ResponseCode != HttpStatusCode.Unauthorized
                           && permissions.IsAdmin;
-            cache.Set(cacheKey, isAdmin, TimeSpan.FromSeconds(60));
+            }
+            catch (Exception e)
+            {
+                // One broken instance must not hide the others.
+                logger.LogError(e, "Failed to check permissions for instance {Instance}", instanceName);
+                return false;
+            }
+
+            if (user != null) cache.Set(cacheKey, isAdmin, TimeSpan.FromSeconds(60));
             return isAdmin;
         }
 
-        private string TokenFingerprint()
+        /// <summary>
+        /// Identifies the user in the cache, null when it is unknown and nothing can be cached.
+        /// Cookie values don't work for this: large cookies are split into chunks, and the main one only has their count.
+        /// </summary>
+        private string? UserKey()
         {
             var header = Request.Headers["Authorization"].ToString();
-            if (string.IsNullOrEmpty(header)) header = Request.Cookies[".AspNetCore.Cookies"] ?? "";
-            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(header));
-            return Convert.ToHexString(hash, 0, 8);
+            if (!string.IsNullOrEmpty(header))
+                return "token:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(header)));
+
+            var id = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+            return string.IsNullOrEmpty(id) ? null : "user:" + id;
         }
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Threading.Tasks;
@@ -23,11 +24,13 @@ namespace OzmaReportGenerator.Tests
 
             public FakeChecker(PermissionsResponse? response) => this.response = response;
 
+            public Exception? Failure { get; init; }
             public string? LastInstance { get; private set; }
 
             public Task<PermissionsResponse?> GetPermissions(HttpContext context, string instanceName)
             {
                 LastInstance = instanceName;
+                if (Failure != null) throw Failure;
                 return Task.FromResult(response);
             }
         }
@@ -36,6 +39,7 @@ namespace OzmaReportGenerator.Tests
         {
             var services = new ServiceCollection();
             services.AddSingleton(checker);
+            services.AddLogging();
             var httpContext = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
 
             var routeData = new RouteData();
@@ -48,7 +52,7 @@ namespace OzmaReportGenerator.Tests
         [Fact]
         public async Task NoPermissions_Returns401()
         {
-            var context = MakeContext(new FakeChecker(null), "gogol");
+            var context = MakeContext(new FakeChecker(null), "test");
 
             await new OzmaAdminAttribute().OnAuthorizationAsync(context);
 
@@ -61,7 +65,7 @@ namespace OzmaReportGenerator.Tests
         public async Task UnauthorizedFromOzma_Returns401()
         {
             var permissions = new PermissionsResponse { ResponseCode = HttpStatusCode.Unauthorized, IsAdmin = false };
-            var context = MakeContext(new FakeChecker(permissions), "gogol");
+            var context = MakeContext(new FakeChecker(permissions), "test");
 
             await new OzmaAdminAttribute().OnAuthorizationAsync(context);
 
@@ -73,7 +77,7 @@ namespace OzmaReportGenerator.Tests
         public async Task NotAdmin_Returns403()
         {
             var permissions = new PermissionsResponse { ResponseCode = HttpStatusCode.OK, IsAdmin = false };
-            var context = MakeContext(new FakeChecker(permissions), "gogol");
+            var context = MakeContext(new FakeChecker(permissions), "test");
 
             await new OzmaAdminAttribute().OnAuthorizationAsync(context);
 
@@ -87,12 +91,12 @@ namespace OzmaReportGenerator.Tests
         {
             var permissions = new PermissionsResponse { ResponseCode = HttpStatusCode.OK, IsAdmin = true };
             var checker = new FakeChecker(permissions);
-            var context = MakeContext(checker, "gogol");
+            var context = MakeContext(checker, "test");
 
             await new OzmaAdminAttribute().OnAuthorizationAsync(context);
 
             Assert.Null(context.Result);
-            Assert.Equal("gogol", checker.LastInstance);
+            Assert.Equal("test", checker.LastInstance);
         }
 
         [Fact]
@@ -105,6 +109,18 @@ namespace OzmaReportGenerator.Tests
 
             var result = Assert.IsType<ObjectResult>(context.Result);
             Assert.Equal(400, result.StatusCode);
+        }
+
+        [Fact]
+        public async Task OzmaFailure_Returns502()
+        {
+            var context = MakeContext(new FakeChecker(null) { Failure = new Exception("connection refused") }, "test");
+
+            await new OzmaAdminAttribute().OnAuthorizationAsync(context);
+
+            var result = Assert.IsType<ObjectResult>(context.Result);
+            Assert.Equal(502, result.StatusCode);
+            Assert.IsType<ApiError>(result.Value);
         }
     }
 }

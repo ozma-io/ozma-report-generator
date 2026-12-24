@@ -27,8 +27,7 @@ namespace ReportGenerator.Services
                 return null;
             }
 
-            // Bearer clients have no refresh token claim, so refreshing would throw instead of failing with 401.
-            var connector = new OzmaDBApiConnector(configuration, instanceName, tokenProcessor, !tokenProcessor.IsFromHeader);
+            var connector = new OzmaDBApiConnector(configuration, instanceName, tokenProcessor);
             return await connector.GetPermissions();
         }
     }

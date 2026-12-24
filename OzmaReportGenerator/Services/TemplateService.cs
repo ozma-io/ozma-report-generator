@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -67,6 +68,12 @@ namespace ReportGenerator.Services
                 await odt.SaveAsync(stream);
                 return stream.ToArray();
             }
+        }
+
+        /// <summary>The closing tag ends the query in a document, so the rest would be lost after a download and an upload.</summary>
+        public static bool IsValidQueryText(string queryText)
+        {
+            return !queryText.Contains("</query>", StringComparison.OrdinalIgnoreCase);
         }
 
         public static string SanitizeName(string name)

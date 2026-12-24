@@ -1,60 +1,60 @@
 # Report template REST API
 
-Программный доступ к схемам и шаблонам отчётов. Дополняет админский веб-интерфейс: те же данные,
-но в JSON и под токеном OzmaDB, без OIDC-редиректов.
+Access to report schemas and templates for scripts and tools. It works with the same data as the admin UI,
+but uses JSON and an OzmaDB token instead of OIDC redirects.
 
-## Аутентификация
+## Authentication
 
-Все запросы требуют заголовок с access-токеном OzmaDB:
+Every request needs an OzmaDB access token:
 
 ```
 Authorization: Bearer <ozmadb access token>
 ```
 
-Собственной модели прав у отчётного генератора нет: он спрашивает `/permissions` у OzmaDB нужного
-инстанса и требует признак `is_root`. Запросы из браузера с cookie-сессией админки тоже работают –
-токен в этом случае берётся из клейма `access_token`.
+The report generator has no permissions of its own. It calls `/permissions` of the OzmaDB instance and requires
+`is_root`. Requests with the cookie of an admin UI session work too.
 
-Базовый адрес зависит от развёртывания. В типовой инсталляции отчётный генератор стоит рядом с OzmaDB:
+The base URL depends on the deployment. Usually the report generator is next to OzmaDB:
 
 ```
 https://<host>/report-generator/
 ```
 
-## Ошибки
+## Errors
 
-Любая ошибка возвращается как JSON:
+All errors are JSON:
 
 ```json
-{"error": "forbidden", "message": "User has no admin rights for instance gogol"}
+{"error": "forbidden", "message": "User has no admin rights for instance main"}
 ```
 
-| Статус | `error` | Когда |
+| Status | `error` | When |
 |---|---|---|
-| 401 | `unauthorized` | токена нет, он невалиден, или OzmaDB ответил 401 |
-| 403 | `forbidden` | токен валиден, но у пользователя нет прав администратора |
-| 404 | `not_found` | инстанс, схема, шаблон или запрос не найдены |
-| 400 | `bad_request` | невалидный ODT, не хватает полей формы, нет имени инстанса в роуте |
-| 500 | `internal` | всё остальное |
+| 401 | `unauthorized` | no token, or the token is invalid or expired |
+| 403 | `forbidden` | the user is not an administrator of the instance |
+| 404 | `not_found` | no such instance, schema, template or query |
+| 400 | `bad_request` | invalid ODT, malformed request or missing fields, duplicate name |
+| 502 | `bad_gateway` | OzmaDB is unavailable or returned an unexpected status |
+| 500 | `internal` | anything else |
 
-## Инстансы
+## Instances
 
 ### GET /api/instances
 
-Возвращает инстансы, для которых у вызывающего есть права администратора. Если в конфигурации задан
-`OzmaDBSettings:ForceInstance`, возвращается только он. Отсутствие прав даёт пустой список, а не 403 –
-чтобы не раскрывать состав инсталляции.
+Returns instances where the caller is an administrator. If `OzmaDBSettings:ForceInstance` is set, only this instance
+is checked. Without any rights the list is empty. Instances that fail to answer are skipped. The rights are cached
+for a minute.
 
 ```bash
-curl -s https://ozma.gogol.school/report-generator/api/instances \
+curl -s https://ozma.example.com/report-generator/api/instances \
   -H "Authorization: Bearer $TOKEN"
 ```
 
 ```json
-{"instances": ["gogol"]}
+{"instances": ["main"]}
 ```
 
-## Схемы шаблонов
+## Template schemas
 
 ### GET /api/{instance}/schemas
 
@@ -64,10 +64,10 @@ curl -s https://ozma.gogol.school/report-generator/api/instances \
 
 ### POST /api/{instance}/schemas
 
-Тело: `{"name": "ops"}`. Из имени удаляются пробелы, слэши и двойные подчёркивания.
+Body: `{"name": "ops"}`. Spaces, slashes and double underscores are removed from the name.
 
 ```bash
-curl -s -X POST https://ozma.gogol.school/report-generator/api/gogol/schemas \
+curl -s -X POST https://ozma.example.com/report-generator/api/main/schemas \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"name": "ops"}'
 ```
@@ -76,18 +76,18 @@ curl -s -X POST https://ozma.gogol.school/report-generator/api/gogol/schemas \
 {"id": 9, "name": "ops"}
 ```
 
-Если инстанс ещё не зарегистрирован в базе отчётного генератора, он создаётся здесь же – так же,
-как это делает админка при первом открытии. Повторное имя схемы даёт 400 `bad_request`.
+If the instance is not registered in the report generator database yet, it is registered here, like the admin UI does
+when it is first opened. A duplicate name returns 400 `bad_request`.
 
 ### DELETE /api/{instance}/schemas/{id}
 
-Удаляет схему вместе со всеми её шаблонами (каскад в БД). Ответ – пустой 200.
+Deletes the schema with all its templates. The response is an empty 200.
 
-## Шаблоны
+## Templates
 
 ### GET /api/{instance}/templates?schema=fin
 
-Параметр `schema` необязателен.
+`schema` is optional.
 
 ```json
 [
@@ -97,7 +97,7 @@ curl -s -X POST https://ozma.gogol.school/report-generator/api/gogol/schemas \
 
 ### GET /api/{instance}/templates/{id}
 
-Метаданные шаблона вместе с текстами запросов.
+Template metadata with query texts.
 
 ```json
 {
@@ -112,15 +112,15 @@ curl -s -X POST https://ozma.gogol.school/report-generator/api/gogol/schemas \
 }
 ```
 
-Типы запросов: `SingleValue`, `SingleRow`, `ManyRows`.
+Query types: `SingleValue`, `SingleRow`, `ManyRows`.
 
 ### GET /api/{instance}/templates/{id}/file
 
-Отдаёт ODT с восстановленными блоками `<query>` – ровно тот файл, который был загружен.
-В базе документ хранится без запросов, они вклеиваются обратно при выгрузке.
+Returns the ODT with its `<query>` blocks. Documents are stored without queries, and the blocks are added back at
+the end of the document, not at their original positions.
 
 ```bash
-curl -s https://ozma.gogol.school/report-generator/api/gogol/templates/12/file \
+curl -s https://ozma.example.com/report-generator/api/main/templates/12/file \
   -H "Authorization: Bearer $TOKEN" -o invoice.odt
 ```
 
@@ -129,7 +129,7 @@ curl -s https://ozma.gogol.school/report-generator/api/gogol/templates/12/file \
 `multipart/form-data`: `schemaName`, `name`, `file`.
 
 ```bash
-curl -s -X POST https://ozma.gogol.school/report-generator/api/gogol/templates \
+curl -s -X POST https://ozma.example.com/report-generator/api/main/templates \
   -H "Authorization: Bearer $TOKEN" \
   -F schemaName=fin -F name=invoice -F file=@invoice.odt
 ```
@@ -138,26 +138,26 @@ curl -s -X POST https://ozma.gogol.school/report-generator/api/gogol/templates \
 {"id": 12, "schemaId": 7, "schemaName": "fin", "name": "invoice", "queryCount": 2}
 ```
 
-Имя шаблона уникально внутри схемы: повтор даёт 400 `bad_request`. Невалидный ODT – тоже 400,
-с текстом ошибки разбора.
+Template names are unique in a schema, a duplicate returns 400 `bad_request`. An invalid ODT also returns 400 with
+the parsing error.
 
 ### PUT /api/{instance}/templates/{id}/file
 
-`multipart/form-data`: `file`. Заменяет документ и полностью перечитывает из него запросы.
-Предыдущая версия не сохраняется.
+`multipart/form-data`: `file`. Replaces the document and reads all queries from it again.
+The previous version is not kept.
 
 ### DELETE /api/{instance}/templates/{id}
 
-Удаляет шаблон вместе с его запросами. Ответ – пустой 200.
+Deletes the template with its queries. The response is an empty 200.
 
-## Запросы шаблона
+## Template queries
 
 ### PUT /api/{instance}/templates/{id}/queries/{queryId}
 
-Меняет текст одного запроса, не трогая ODT.
+Changes the text of one query without touching the ODT.
 
 ```bash
-curl -s -X PUT https://ozma.gogol.school/report-generator/api/gogol/templates/12/queries/45 \
+curl -s -X PUT https://ozma.example.com/report-generator/api/main/templates/12/queries/45 \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"queryText": "{ $id int }: select num as number from public.invoices"}'
 ```
@@ -166,15 +166,14 @@ curl -s -X PUT https://ozma.gogol.school/report-generator/api/gogol/templates/12
 {"id": 45, "name": "hdr", "type": "SingleRow", "queryText": "{ $id int }: select num as number from public.invoices"}
 ```
 
-Меняется только текст. Имя запроса неизменяемо: на него ссылаются выражения `{{name.field}}` в теле
-документа, которое API не правит. Тип запроса тоже неизменяем – он должен соответствовать способу
-использования в документе.
+Only the text can be changed. Expressions like `{{name.field}}` in the document depend on the name and the type.
+The text can't contain `</query>`: it would end the query block in a downloaded document.
 
-## Анализ
+## Analysis
 
 ### POST /api/{instance}/templates/{id}/analyze
 
-Разбирает шаблон, не выполняя запросов: что он тянет, что подставляет и что в нём не сходится.
+Parses the template without running queries and reports queries, expressions and problems.
 
 ```json
 {
@@ -215,31 +214,30 @@ curl -s -X PUT https://ozma.gogol.school/report-generator/api/gogol/templates/12
 }
 ```
 
-Коды находок:
+Finding codes:
 
-| Код | Уровень | Условие |
+| Code | Severity | Condition |
 |---|---|---|
-| `unknown_query` | error | выражение ссылается на запрос, которого нет в шаблоне |
-| `query_type_mismatch` | error | тип запроса не совпадает с использованием (`ManyRows` без цикла и наоборот) |
-| `unused_query` | warning | запрос определён, но ни одно выражение на него не ссылается |
-| `no_expressions` | error | в шаблоне нет ни одного выражения `{{ }}` |
-| `duplicate_query_name` | error | два запроса с одинаковым именем |
+| `unknown_query` | error | an expression refers to a query that is not in the template |
+| `query_type_mismatch` | error | the query type does not match its usage (`ManyRows` without a loop, or the other way round) |
+| `unused_query` | warning | no expression uses the query |
+| `no_expressions` | error | the template has no `{{ }}` expressions |
+| `duplicate_query_name` | error | two queries have the same name |
 
-Проверку имён колонок отчётный генератор не делает – для этого нужно выполнить запрос. Её выполняет
-MCP-сервер поверх этого ответа, обращаясь к OzmaDB.
+Column names are not checked, because this requires running the queries.
 
-## Генерация
+## Generation
 
-Существующий роут генерации не менялся:
+Reports are generated by the existing route:
 
 ```
 GET /api/{instance}/{schema}/{template}/generate/{fileName}.{format}
 ```
 
-Форматы: `odt`, `pdf`, `html`, `txt`. Параметры отчёта передаются в query string. Для проверки шаблона
-после правки удобен `txt`:
+Formats: `odt`, `pdf`, `html`, `txt`. Report parameters go to the query string. `txt` is handy for checking a template
+after a change:
 
 ```bash
-curl -s "https://ozma.gogol.school/report-generator/api/gogol/fin/invoice/generate/preview.txt?id=42" \
+curl -s "https://ozma.example.com/report-generator/api/main/fin/invoice/generate/preview.txt?id=42" \
   -H "Authorization: Bearer $TOKEN"
 ```
