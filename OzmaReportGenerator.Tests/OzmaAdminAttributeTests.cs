@@ -122,5 +122,23 @@ namespace OzmaReportGenerator.Tests
             Assert.Equal(502, result.StatusCode);
             Assert.IsType<ApiError>(result.Value);
         }
+
+        [Theory]
+        [InlineData("evil.example.com?")]
+        [InlineData("evil.example.com#")]
+        [InlineData("evil.example.com/")]
+        [InlineData("user@evil")]
+        [InlineData("main\n")]
+        public async Task InstanceNameWithUrlSyntax_IsNotSentToOzma(string instanceName)
+        {
+            var permissions = new PermissionsResponse { ResponseCode = HttpStatusCode.OK, IsAdmin = true };
+            var checker = new FakeChecker(permissions);
+            var context = MakeContext(checker, instanceName);
+
+            await new OzmaAdminAttribute().OnAuthorizationAsync(context);
+
+            Assert.Equal(400, Assert.IsType<ObjectResult>(context.Result).StatusCode);
+            Assert.Null(checker.LastInstance);
+        }
     }
 }
