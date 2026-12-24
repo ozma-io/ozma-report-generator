@@ -54,12 +54,6 @@
           "Microsoft.Extensions.Logging": "8.0.1"
         }
       },
-      "Microsoft.NET.ILLink.Tasks": {
-        "type": "Direct",
-        "requested": "[8.0.24, )",
-        "resolved": "8.0.24",
-        "contentHash": "1gnadp//+DoGJvV4AFdzPqYPxkypaWYjYMCr7KAacV0iadsHz1nU+rrkoxBCna4FCmeKH49CisEwa7g94/MbEg=="
-      },
       "Newtonsoft.Json": {
         "type": "Direct",
         "requested": "[13.0.*, )",
