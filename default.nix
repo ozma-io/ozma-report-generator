@@ -1,12 +1,12 @@
 {
   stdenv,
-  dotnet-sdk_8,
-  buildFHSUserEnv,
+  dotnet-sdk_10,
+  buildFHSEnv,
   writers,
 }: let
-  dotnet = dotnet-sdk_8;
+  dotnet = dotnet-sdk_10;
 in
-  buildFHSUserEnv {
+  buildFHSEnv {
     name = "ozma-report-generator";
     targetPkgs = pkgs:
       with pkgs; [
