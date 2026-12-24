@@ -12,6 +12,8 @@
 
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
+    <!-- The analyzer adds a package whose version depends on the SDK, which breaks the locked restore. -->
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
